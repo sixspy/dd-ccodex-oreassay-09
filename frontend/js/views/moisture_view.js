@@ -18,8 +18,9 @@ window.OAMoisture = {
       finally { this.loading = false; }
     },
     rowClass(row) {
+      // 扣湿页只读本批交割吨过账位，不亮发运放行绿灯
       const s = row.status;
-      if (s === "sealed" || s === "locked" || s === "posted" || s === "released") return "row-ok";
+      if (s === "sealed" || s === "locked" || s === "posted") return "row-ok";
       if (s === "draft" || s === "open" || s === "running") return "row-warn";
       if (s === "rejected" || s === "voided") return "row-bad";
       return "";
@@ -35,20 +36,22 @@ window.OAMoisture = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>lot_code</th><th>cut_pct</th><th>status</th><th>locked_at</th></tr></thead>
+        <thead><tr><th>code</th><th>lot_code</th><th>cut_pct</th><th>status</th><th>同批交割吨过账位</th><th>locked_at</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.lot_code }}</td><td>{{ row.cut_pct }}</td><td>{{ row.status }}</td><td>{{ row.locked_at }}</td>
+            <td>{{ row.code }}</td><td>{{ row.lot_code }}</td><td>{{ row.cut_pct }}</td><td>{{ row.status }}</td>
+            <td><span :class="['badge', row.lot_settle_posted ? 'row-ok' : 'row-warn']">{{ row.lot_settle_posted ? "posted" : "未过账" }}</span></td>
+            <td>{{ row.locked_at }}</td>
           </tr>
         </tbody>
       </table>
       <p class="foot" v-if="!filtered.length">暂无记录。</p>
-      <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/moisture</p>
+      <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/moisture · 只读过账位，不在本页放行</p>
     </div>
     <section class="panel help">
       <h3>业务提示</h3>
-      <p>矿批取样后须先封样冻结，才能出具正式品位证并回写交割吨位。</p>
-      <p>扣湿锁定后方可交割；交割回写后方可发运放行。</p>
+      <p>扣湿锁定后方可交割；交割回写并过账后方可发运放行。</p>
+      <p>发运放行须交割吨已过账，禁止先放后补。</p>
     </section>
   </div>`
 };

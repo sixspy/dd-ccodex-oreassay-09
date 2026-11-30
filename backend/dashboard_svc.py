@@ -27,7 +27,18 @@ def dashboard(user=Depends(current_user)):
         )
         moisture_locked = c("SELECT COUNT(*) FROM moisture_cuts WHERE status='locked'")
         settle_posted = c("SELECT COUNT(*) FROM settle_tonnes WHERE status='posted'")
-        ship_released = c("SELECT COUNT(*) FROM ship_releases WHERE status='released'")
+        # 总览服务独立联查：正式放行绿数仅计绑定 posted 交割吨的放行条
+        ship_released = c(
+            "SELECT COUNT(*) FROM ship_releases sr "
+            "JOIN settle_tonnes st ON st.id=sr.settle_id "
+            "WHERE sr.status='released' AND st.status='posted'"
+        )
+        # 假绿红数：绑了未过账吨却落进正式放行区的记录，单列不得混入绿数
+        ship_released_unposted = c(
+            "SELECT COUNT(*) FROM ship_releases sr "
+            "JOIN settle_tonnes st ON st.id=sr.settle_id "
+            "WHERE st.status!='posted'"
+        )
         pending_assay = c("SELECT COUNT(*) FROM assay_runs WHERE status='running'")
         return {
             "product": PRODUCT_META["name"],
@@ -44,6 +55,7 @@ def dashboard(user=Depends(current_user)):
             "moisture_locked": moisture_locked,
             "settle_posted": settle_posted,
             "ship_released": ship_released,
+            "ship_released_unposted": ship_released_unposted,
             "assay_running": pending_assay,
             "open_rejects": c("SELECT COUNT(*) FROM reject_reasays WHERE status='open'"),
             "lab_benches": c("SELECT COUNT(*) FROM lab_benches"),

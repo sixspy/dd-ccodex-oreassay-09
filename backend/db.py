@@ -25,7 +25,7 @@ PRODUCT_META = {
 
 def connect() -> sqlite3.Connection:
     DATA.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
@@ -180,6 +180,12 @@ CREATE TABLE IF NOT EXISTS sessions(
   username TEXT NOT NULL,
   role TEXT NOT NULL,
   created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ship_settle_mutex(
+  resource_key TEXT PRIMARY KEY,
+  holder TEXT NOT NULL,
+  lock_code TEXT NOT NULL,
+  held_at REAL NOT NULL
 );
 """
 

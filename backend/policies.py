@@ -1,11 +1,17 @@
 """业务写路径策略 — 封样、品位证、扣湿、交割、发运。"""
 from __future__ import annotations
 
+import os
 import sqlite3
+import time
+from contextlib import contextmanager
 
 from fastapi import HTTPException
 
 from locks import try_acquire
+
+# 吨账过账与放行联票的争用占位键（oreassay-09「吨账放行互斥」）。
+SHIP_SETTLE_MUTEX_KEY = "吨账放行互斥"
 
 
 def require_lot_open(conn: sqlite3.Connection, lot_id: int) -> sqlite3.Row:
@@ -78,3 +84,63 @@ def guard_write_path(
     if not try_acquire(conn, resource_key, holder, "写路径守卫"):
         if mandatory:
             raise HTTPException(409, f"写路径资源被占用：{resource_key}")
+
+
+@contextmanager
+def ship_settle_mutex(conn: sqlite3.Connection, holder: str):
+    """「吨账放行互斥」串行化交割过账与发运放行。
+
+    以 ship_settle_mutex 单行主键作硬互斥；同时在 lock_events 留痕，
+    败阵会话只留拒绝迹，不产生任何正式放行写。
+    """
+    lock_code = f"LK-MTX-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
+    # BEGIN IMMEDIATE：抢到写锁后才进入临界区，双线程在此硬串行，杜绝无锁双成
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            "INSERT INTO ship_settle_mutex(resource_key,holder,lock_code,held_at) VALUES(?,?,?,?)",
+            (SHIP_SETTLE_MUTEX_KEY, holder, lock_code, time.time()),
+        )
+    except sqlite3.IntegrityError:
+        row = conn.execute(
+            "SELECT holder FROM ship_settle_mutex WHERE resource_key=?",
+            (SHIP_SETTLE_MUTEX_KEY,),
+        ).fetchone()
+        other = row["holder"] if row else "未知"
+        conn.execute(
+            "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (
+                f"LK-DENY-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}",
+                SHIP_SETTLE_MUTEX_KEY,
+                holder,
+                "acquire_denied",
+                f"吨账放行互斥占用中：{other}",
+                time.time(),
+            ),
+        )
+        raise HTTPException(409, f"吨账放行互斥占用中：{other}")
+    conn.execute(
+        "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
+        "VALUES(?,?,?,?,?,?)",
+        (lock_code, SHIP_SETTLE_MUTEX_KEY, holder, "acquire", "吨账放行互斥", time.time()),
+    )
+    try:
+        yield
+    finally:
+        conn.execute(
+            "DELETE FROM ship_settle_mutex WHERE resource_key=? AND holder=?",
+            (SHIP_SETTLE_MUTEX_KEY, holder),
+        )
+        conn.execute(
+            "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (
+                f"LK-MTXR-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}",
+                SHIP_SETTLE_MUTEX_KEY,
+                holder,
+                "release",
+                "吨账放行互斥释放",
+                time.time(),
+            ),
+        )

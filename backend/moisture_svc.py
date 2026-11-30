@@ -23,7 +23,10 @@ class MoistureBody(BaseModel):
 def list_moisture(user=Depends(current_user), lot_id: int | None = Query(None)):
     with connect() as conn:
         q = (
-            "SELECT m.*, l.code lot_code FROM moisture_cuts m "
+            "SELECT m.*, l.code lot_code, "
+            "CASE WHEN EXISTS(SELECT 1 FROM settle_tonnes st "
+            "WHERE st.lot_id=m.lot_id AND st.status='posted') THEN 1 ELSE 0 END lot_settle_posted "
+            "FROM moisture_cuts m "
             "JOIN ore_lots l ON l.id=m.lot_id WHERE 1=1"
         )
         args: list = []
@@ -31,7 +34,10 @@ def list_moisture(user=Depends(current_user), lot_id: int | None = Query(None)):
             q += " AND m.lot_id=?"
             args.append(lot_id)
         q += " ORDER BY m.id DESC"
-        return rows_to_list(conn.execute(q, args).fetchall())
+        out = rows_to_list(conn.execute(q, args).fetchall())
+        for r in out:
+            r["lot_settle_posted"] = bool(r["lot_settle_posted"])
+        return out
 
 
 @router.post("")

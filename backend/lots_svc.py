@@ -28,7 +28,12 @@ def list_lots(
     status: str | None = Query(None),
 ):
     with connect() as conn:
-        q = "SELECT l.*, m.name mine_name FROM ore_lots l JOIN mines m ON m.id=l.mine_id WHERE 1=1"
+        q = (
+            "SELECT l.*, m.name mine_name, "
+            "CASE WHEN EXISTS(SELECT 1 FROM settle_tonnes st "
+            "WHERE st.lot_id=l.id AND st.status='posted') THEN 1 ELSE 0 END settle_posted "
+            "FROM ore_lots l JOIN mines m ON m.id=l.mine_id WHERE 1=1"
+        )
         args: list = []
         if mine_id:
             q += " AND l.mine_id=?"
@@ -37,19 +42,27 @@ def list_lots(
             q += " AND l.status=?"
             args.append(status)
         q += " ORDER BY l.id DESC"
-        return rows_to_list(conn.execute(q, args).fetchall())
+        out = rows_to_list(conn.execute(q, args).fetchall())
+        for r in out:
+            r["settle_posted"] = bool(r["settle_posted"])
+        return out
 
 
 @router.get("/{lot_id}")
 def get_lot(lot_id: int, user=Depends(current_user)):
     with connect() as conn:
         row = conn.execute(
-            "SELECT l.*, m.name mine_name FROM ore_lots l JOIN mines m ON m.id=l.mine_id WHERE l.id=?",
+            "SELECT l.*, m.name mine_name, "
+            "CASE WHEN EXISTS(SELECT 1 FROM settle_tonnes st "
+            "WHERE st.lot_id=l.id AND st.status='posted') THEN 1 ELSE 0 END settle_posted "
+            "FROM ore_lots l JOIN mines m ON m.id=l.mine_id WHERE l.id=?",
             (lot_id,),
         ).fetchone()
         if not row:
             raise HTTPException(404, "矿批不存在")
-        return row_to_dict(row)
+        out = row_to_dict(row)
+        out["settle_posted"] = bool(out["settle_posted"])
+        return out
 
 
 @router.post("")

@@ -42,6 +42,7 @@ window.OADashboard = {
         "扣湿锁定": d.moisture_locked,
         "交割回写": d.settle_posted,
         "发运放行": d.ship_released,
+        "未过账先放(红)": d.ship_released_unposted,
         "在检批次": d.assay_running,
         "开放退样": d.open_rejects,
         "化验台": d.lab_benches,
